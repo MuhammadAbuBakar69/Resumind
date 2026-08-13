@@ -125,6 +125,7 @@ const ScoreDistribution = ({ scores }: { scores: number[] }) => {
 export default function Dashboard() {
   const { auth, kv } = usePuterStore();
   const navigate = useNavigate();
+  const userPrefix = auth.user?.username || 'anonymous';
   const [resumes, setResumes] = useState<Resume[]>([]);
   const [hrResumes, setHrResumes] = useState<Resume[]>([]);
   const [loadingResumes, setLoadingResumes] = useState(false);
@@ -145,8 +146,9 @@ export default function Dashboard() {
       setLoadingResumes(true);
 
       try {
+
         // Load regular analyzer resumes
-        const resumesList = (await kv.list('resume:*', true)) as KVItem[];
+        const resumesList = (await kv.list(`resume:${userPrefix}:*`, true)) as KVItem[];
         const parsedResumes = resumesList
           ?.map((resume) => {
             try {
@@ -170,7 +172,7 @@ export default function Dashboard() {
           .filter((resume): resume is Resume => resume !== null) || [];
 
         // Load HR review resumes - check for hrReview OR feedback
-        const hrList = (await kv.list('resume-hr:*', true)) as KVItem[];
+        const hrList = (await kv.list(`resume-hr:${userPrefix}:*`, true)) as KVItem[];
         const parsedHrResumes = hrList
           ?.map((resume) => {
             try {
@@ -580,7 +582,7 @@ export default function Dashboard() {
                         onDelete={async (id) => {
                           setResumes(resumes.filter(r => r.id !== id));
                           try {
-                            const resumesList = (await kv.list('resume:*', true)) as KVItem[];
+                            const resumesList = (await kv.list(`resume:${userPrefix}:*`, true)) as KVItem[];
                             const parsedResumes = resumesList
                               ?.map((r) => {
                                 try {

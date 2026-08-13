@@ -24,10 +24,25 @@ const WipeApp = () => {
     }, [isLoading]);
 
     const handleDelete = async () => {
-        files.forEach(async (file) => {
-            await fs.delete(file.path);
-        });
-        await kv.flush();
+        if (!auth.user?.username) return;
+        const confirmed = window.confirm('This will permanently remove your saved resumes and profile data. Continue?');
+        if (!confirmed) return;
+
+        const userPrefix = auth.user.username;
+        const paths = (await fs.readDir('./')) || [];
+        await Promise.all(paths.map((file) => fs.delete(file.path)));
+
+        const kvResumes = (await kv.list(`resume:${userPrefix}:*`, true)) || [];
+        for (const item of kvResumes as { key?: string }[]) {
+            if (item?.key) await kv.delete(item.key);
+        }
+
+        const kvHrResumes = (await kv.list(`resume-hr:${userPrefix}:*`, true)) || [];
+        for (const item of kvHrResumes as { key?: string }[]) {
+            if (item?.key) await kv.delete(item.key);
+        }
+
+        await kv.delete(`profile:${userPrefix}`);
         loadFiles();
     };
 

@@ -7,8 +7,8 @@ import {convertPdfToImage, extractPdfText} from "~/lib/pdf2img";
 import {generateUUID} from "~/lib/utils";
 import {prepareInstructions, prepareHRInstructions} from "../../constants";
 import type { ResumeData } from "~/types";
-import {generateMockFeedback, generateMockHRReview} from "~/lib/mockFeedback";
 import { AnalysisProgress } from "~/components/motion/AnalysisProgress";
+import { isSafeUpload, parseAiResponse, validatePdfFile, getUserResourceKey } from "~/lib/security";
 
 const Upload = () => {
     const { auth, isLoading, fs, ai, kv, puterReady } = usePuterStore();
@@ -32,6 +32,13 @@ const Upload = () => {
         if (!puterReady) {
             setStatusText('Waiting for Puter to initialize...');
             return setIsProcessing(false);
+        }
+
+        const uploadValidation = await validatePdfFile(file);
+        if (!uploadValidation.valid) {
+            setStatusText(uploadValidation.error);
+            setIsProcessing(false);
+            return;
         }
 
         setIsProcessing(true);
@@ -61,6 +68,7 @@ const Upload = () => {
 
         setStatusText('Preparing data...');
         const uuid = generateUUID();
+        const storageKey = getUserResourceKey(auth.user?.username, 'resume', uuid);
         const data: ResumeData = {
             id: uuid,
             resumePath: uploadedFile.path,
@@ -68,7 +76,7 @@ const Upload = () => {
             companyName, jobTitle, jobDescription,
             feedback: null,
         }
-        await kv.set(`resume:${uuid}`, JSON.stringify(data));
+        await kv.set(storageKey, JSON.stringify(data));
 
         setStatusText('Extracting resume content...');
         const pdfText = await extractPdfText(file);
@@ -100,7 +108,6 @@ const Upload = () => {
             }
 
             if (!feedback) {
-                console.error('AI returned null/undefined feedback');
                 setStatusText('Analysis unavailable. We could not complete the AI analysis. Please retry.');
                 setIsProcessing(false);
                 return;
@@ -118,14 +125,9 @@ const Upload = () => {
             }
 
             if (!data.feedback && feedbackText) {
-                const jsonMatch = feedbackText.match(/\{[\s\S]*\}/);
-                if (jsonMatch) {
-                    try {
-                        const parsed = JSON.parse(jsonMatch[0]);
-                        data.feedback = parsed;
-                    } catch (err) {
-                        console.error('Failed to parse AI JSON output:', err);
-                    }
+                const parsed = parseAiResponse(feedbackText);
+                if (parsed.success) {
+                    data.feedback = parsed.value as any;
                 }
             }
 
@@ -144,7 +146,7 @@ const Upload = () => {
             (data as any).userId = auth.user?.username || 'anonymous';
             (data as any).isMock = false;
 
-            await kv.set(`resume:${uuid}`, JSON.stringify(data));
+            await kv.set(storageKey, JSON.stringify(data));
             setStatusText('Analysis complete, redirecting...');
             navigate(`/resume/${uuid}`);
         } catch (error: any) {
@@ -158,6 +160,13 @@ const Upload = () => {
         if (!puterReady) {
             setStatusText('Waiting for Puter to initialize...');
             return setIsProcessing(false);
+        }
+
+        const uploadValidation = await validatePdfFile(file);
+        if (!uploadValidation.valid) {
+            setStatusText(uploadValidation.error);
+            setIsProcessing(false);
+            return;
         }
 
         setIsProcessing(true);
@@ -190,6 +199,7 @@ const Upload = () => {
 
         setStatusText('Preparing data...');
         const uuid = generateUUID();
+        const storageKey = getUserResourceKey(auth.user?.username, 'resume-hr', uuid);
         const data: ResumeData = {
             id: uuid,
             resumePath: uploadedFile.path,
@@ -197,7 +207,7 @@ const Upload = () => {
             companyName, jobTitle, jobDescription,
             hrReview: null,
         }
-        await kv.set(`resume-hr:${uuid}`, JSON.stringify(data));
+        await kv.set(storageKey, JSON.stringify(data));
 
         setStatusText('Analyzing your resume for HR insights...');
 
@@ -238,13 +248,9 @@ const Upload = () => {
                 return;
             }
 
-            const jsonMatch = reviewText.match(/\{[\s\S]*\}/);
-            if (jsonMatch) {
-                try {
-                    data.hrReview = JSON.parse(jsonMatch[0]);
-                } catch (parseErr) {
-                    console.error('Failed to parse HR AI feedback JSON:', parseErr);
-                }
+            const parsedReview = parseAiResponse(reviewText);
+            if (parsedReview.success) {
+                data.hrReview = parsedReview.value as any;
             }
 
             if (!data.hrReview) {
@@ -260,7 +266,7 @@ const Upload = () => {
             (data as any).userId = auth.user?.username || 'anonymous';
             (data as any).isMock = false;
 
-            await kv.set(`resume-hr:${uuid}`, JSON.stringify(data));
+            await kv.set(storageKey, JSON.stringify(data));
             setStatusText('HR Review complete, redirecting...');
             navigate(`/resume-hr/${uuid}`);
         } catch (error: any) {
@@ -280,7 +286,10 @@ const Upload = () => {
         const jobTitle = formData.get('job-title') as string;
         const jobDescription = formData.get('job-description') as string;
 
-        if(!file) return;
+        if(!file) {
+            setStatusText('Please select a PDF resume before continuing.');
+            return;
+        }
 
         // Determine which button was clicked
         const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement;

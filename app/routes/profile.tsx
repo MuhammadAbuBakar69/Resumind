@@ -41,7 +41,7 @@ export default function Profile() {
     const loadProfile = async () => {
       try {
         // Try to load existing profile
-        const profileData = await kv.get(`profile:${auth.user?.username}`);
+        const profileData = await kv.get(`profile:${auth.user?.username || 'anonymous'}`);
         if (profileData && profileData !== '') {
           const parsed = JSON.parse(profileData);
           setFormData(parsed);
@@ -113,7 +113,7 @@ export default function Profile() {
         bio: formData.bio,
       };
       
-      await kv.set(`profile:${auth.user?.username}`, JSON.stringify(textData));
+      await kv.set(`profile:${auth.user?.username || 'anonymous'}`, JSON.stringify(textData));
       
       // Save image separately if it exists
       if (profileImage && profileImage.startsWith('data:')) {

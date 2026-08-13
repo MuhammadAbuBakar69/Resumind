@@ -5,6 +5,7 @@ import EnhancedResumeView from "~/components/EnhancedResumeView";
 import {generateMockEnhancedResume} from "~/lib/mockFeedback";
 import type {ImprovedResume, Resume} from "~/types";
 import { extractPdfText } from "~/lib/pdf2img";
+import { getUserResourceKey, safeJsonParse } from "~/lib/security";
 
 
 export const meta = () => ([
@@ -28,12 +29,17 @@ const ResumeEnhance = () => {
     useEffect(() => {
         const loadResume = async () => {
             try {
-                const resume = await kv.get(`resume:${id}`);
+                const resume = await kv.get(getUserResourceKey(auth.user?.username, 'resume', id || ''));
                 if (!resume) {
                     navigate('/', { replace: true });
                     return;
                 }
-                const data = JSON.parse(resume) as Resume;
+                const parsedResume = safeJsonParse<Resume>(resume);
+                if (!parsedResume.success) {
+                    navigate('/', { replace: true });
+                    return;
+                }
+                const data = parsedResume.value;
                 setResumeData(data);
             } catch (error) {
                 console.error('Failed to load resume:', error);
@@ -172,8 +178,17 @@ CRITICAL: Base everything only on their ACTUAL resume content. Do not invent exp
 
             const jsonMatch = responseText.match(/\{[\s\S]*\}/);
             const jsonText = jsonMatch ? jsonMatch[0] : responseText;
+            const parsed = safeJsonParse<ImprovedResume>(jsonText);
 
-            const enhanced = JSON.parse(jsonText) as ImprovedResume;
+            if (!parsed.success || !parsed.value || typeof parsed.value !== 'object') {
+                throw new Error('AI returned invalid enhanced resume data.');
+            }
+
+            const enhanced = parsed.value;
+            if (typeof enhanced.summary !== 'string' || typeof enhanced.experience !== 'string') {
+                throw new Error('AI returned incomplete enhanced resume data.');
+            }
+
             setImprovedResume(enhanced);
             setStatusText('Enhancement complete!');
 
@@ -196,7 +211,7 @@ CRITICAL: Base everything only on their ACTUAL resume content. Do not invent exp
                 improvedResume: updatedResume,
             };
 
-            await kv.set(`resume:${id}`, JSON.stringify(enhancedData));
+            await kv.set(getUserResourceKey(auth.user?.username, 'resume', id || ''), JSON.stringify(enhancedData));
             alert('✅ Enhanced resume saved successfully!');
         } catch (error) {
             console.error('Failed to save enhanced resume:', error);

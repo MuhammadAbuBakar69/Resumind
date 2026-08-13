@@ -13,4 +13,5 @@ export default [
     route('/profile', 'routes/profile.tsx'),
     route('/wipe', 'routes/wipe.tsx'),
     route('/api/analyze', 'routes/api.analyze.tsx'),
+    route('/api/jobs', 'routes/api.jobs.tsx'),
 ] satisfies RouteConfig;

@@ -24,7 +24,7 @@ const Navbar = () => {
         const loadProfileData = async () => {
             try {
                 if (auth.isAuthenticated && auth.user?.username) {
-                    const profileData = await kv.get(`profile:${auth.user.username}`);
+                    const profileData = await kv.get(`profile:${auth.user.username || 'anonymous'}`);
                     if (profileData && profileData !== '') {
                         const parsed = JSON.parse(profileData);
                         const fullName = `${parsed.firstName || ''} ${parsed.lastName || ''}`.trim();

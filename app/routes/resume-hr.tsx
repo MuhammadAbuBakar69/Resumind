@@ -6,6 +6,7 @@ import NeedBetterScore from "~/components/NeedBetterScore";
 import EnhancedResumeView from "~/components/EnhancedResumeView";
 import type { HRReview, ImprovedResume } from "~/types";
 import {prepareImprovementInstructions} from "../../constants";
+import { getUserResourceKey, safeJsonParse } from "~/lib/security";
 
 export const meta = () => ([
     { title: 'Resumind | HR Review ' },
@@ -32,11 +33,13 @@ const ResumeHR = () => {
 
     useEffect(() => {
         const loadResume = async () => {
-            const resume = await kv.get(`resume-hr:${id}`);
+            const resume = await kv.get(getUserResourceKey(auth.user?.username, 'resume-hr', id || ''));
 
             if(!resume) return;
 
-            const data = JSON.parse(resume);
+            const parsedResume = safeJsonParse<{ resumePath: string; imagePath: string; hrReview: HRReview | null; improvedResume?: ImprovedResume | null; jobTitle: string; jobDescription: string }>(resume);
+            if (!parsedResume.success) return;
+            const data = parsedResume.value;
 
             const resumeBlob = await fs.read(data.resumePath);
             if(!resumeBlob) return;
@@ -111,9 +114,12 @@ const ResumeHR = () => {
             setImprovedResume(improvedResumeData);
 
             // Save to KV store
-            const currentData = JSON.parse(await kv.get(`resume-hr:${id}`) || '{}');
-            currentData.improvedResume = improvedResumeData;
-            await kv.set(`resume-hr:${id}`, JSON.stringify(currentData));
+            const currentKey = getUserResourceKey(auth.user?.username, 'resume-hr', id || '');
+            const currentData = safeJsonParse<{ improvedResume?: ImprovedResume }>(await kv.get(currentKey) || '{}');
+            if (currentData.success) {
+              currentData.value.improvedResume = improvedResumeData;
+              await kv.set(currentKey, JSON.stringify(currentData.value));
+            }
 
             setStatusText('Improvement complete!');
         } catch (error) {

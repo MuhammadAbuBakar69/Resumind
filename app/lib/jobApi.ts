@@ -1,5 +1,5 @@
 // Job API Integration Service
-// Supports multiple job boards: Indeed, LinkedIn, Glassdoor, etc.
+// Browser code must not handle private credentials. All RapidAPI access happens behind the server route.
 
 export interface JobPosting {
     id: string;
@@ -18,320 +18,156 @@ export interface JobPosting {
     skills?: string[];
     matchPercentage?: number;
     source: 'indeed' | 'linkedin' | 'glassdoor' | 'other';
-    isMock?: boolean; // Indicates if this is mock/demo data
+    isMock?: boolean;
 }
 
 export interface JobSearchParams {
     jobTitle: string;
     location?: string;
-    radius?: number; // in miles/km
+    radius?: number;
     limit?: number;
     datePosted?: 'past24h' | 'past7d' | 'past30d';
 }
 
-// LinkedIn Jobs API Integration (using RapidAPI JSearch)
+const normalizeJobPosting = (job: any, index: number): JobPosting | null => {
+    if (!job || typeof job !== 'object') {
+        return null;
+    }
+
+    const title = typeof job.job_title === 'string' ? job.job_title : '';
+    const company = typeof job.employer_name === 'string' ? job.employer_name : 'Unknown';
+    const location = typeof job.job_city === 'string' && typeof job.job_state === 'string'
+        ? `${job.job_city}, ${job.job_state}`
+        : typeof job.job_country === 'string'
+            ? job.job_country
+            : 'Not specified';
+    const description = typeof job.job_description === 'string'
+        ? job.job_description
+        : Array.isArray(job.job_highlights?.Qualifications)
+            ? job.job_highlights.Qualifications.join('. ')
+            : '';
+    const jobUrl = typeof job.job_apply_link === 'string' && job.job_apply_link
+        ? job.job_apply_link
+        : typeof job.job_google_link === 'string'
+            ? job.job_google_link
+            : '';
+
+    if (!title && !company && !description) {
+        return null;
+    }
+
+    const minSalary = Number(job.job_min_salary ?? 0);
+    const maxSalary = Number(job.job_max_salary ?? 0);
+
+    return {
+        id: job.job_id || `job-${index}-${Date.now()}`,
+        title,
+        company,
+        location,
+        description,
+        jobUrl,
+        postedDate: typeof job.job_posted_at_datetime_utc === 'string'
+            ? job.job_posted_at_datetime_utc
+            : 'Recently',
+        type: job.job_employment_type || 'Full-time',
+        salary: Number.isFinite(minSalary) && Number.isFinite(maxSalary) && (minSalary > 0 || maxSalary > 0)
+            ? { min: minSalary || 0, max: maxSalary || 0, currency: job.job_salary_currency || 'USD' }
+            : undefined,
+        source: 'indeed',
+        isMock: false,
+    };
+};
+
+async function fetchServerJobs(params: JobSearchParams): Promise<JobPosting[]> {
+    const searchParams = new URLSearchParams({
+        jobTitle: params.jobTitle,
+        ...(params.location ? { location: params.location } : {}),
+        ...(params.limit ? { limit: String(params.limit) } : {}),
+    });
+
+    const response = await fetch(`/api/jobs?${searchParams.toString()}`, {
+        method: 'GET',
+        headers: { 'Accept': 'application/json' },
+    });
+
+    if (!response.ok) {
+        let message = 'Job search is temporarily unavailable.';
+        try {
+            const payload = await response.json();
+            if (payload && typeof payload.error === 'string') {
+                message = payload.error;
+            }
+        } catch {
+            // ignore malformed error payloads and provide a generic message
+        }
+        throw new Error(message);
+    }
+
+    let payload: any;
+    try {
+        payload = await response.json();
+    } catch {
+        throw new Error('Job search returned malformed data.');
+    }
+
+    if (!payload || !Array.isArray(payload.jobs)) {
+        throw new Error('Job search returned malformed data.');
+    }
+
+    return payload.jobs.filter(Boolean) as JobPosting[];
+}
+
 export const searchIndeedJobs = async (params: JobSearchParams): Promise<JobPosting[]> => {
-    try {
-        const rapidApiKey = import.meta.env.VITE_RAPIDAPI_KEY;
-        
-        if (!rapidApiKey) {
-            // Silently fall back to mock jobs
-            return [];
-        }
-
-        // Using JSearch API via RapidAPI (covers all major job boards)
-        const query = params.location 
-            ? `${params.jobTitle} in ${params.location}`
-            : `${params.jobTitle}`;
-
-        const response = await fetch(
-            `https://jsearch.p.rapidapi.com/search?query=${encodeURIComponent(query)}&page=1&num_pages=1&country=us`,
-            {
-                method: 'GET',
-                headers: {
-                    'x-rapidapi-key': rapidApiKey,
-                    'x-rapidapi-host': 'jsearch.p.rapidapi.com',
-                }
-            }
-        );
-
-        if (!response.ok) {
-            // API quota exceeded or other error - silently fall back to mock jobs
-            return [];
-        }
-
-        const data = await response.json();
-        
-        // Parse the JSearch API response
-        const jobs = data.data || [];
-        
-        return jobs.slice(0, params.limit || 10).map((job: any, index: number) => ({
-            id: job.job_id || `jsearch-${index}-${Date.now()}`,
-            title: job.job_title || '',
-            company: job.employer_name || 'Unknown',
-            location: job.job_city && job.job_state ? `${job.job_city}, ${job.job_state}` : job.job_country || 'Not specified',
-            description: job.job_description || job.job_highlights?.Qualifications?.join('. ') || '',
-            jobUrl: job.job_apply_link || job.job_google_link || '#',
-            postedDate: job.job_posted_at_datetime_utc ? new Date(job.job_posted_at_datetime_utc).toLocaleDateString() : 'Recently',
-            type: job.job_employment_type || 'Full-time',
-            salary: job.job_min_salary || job.job_max_salary ? {
-                min: job.job_min_salary || 0,
-                max: job.job_max_salary || 0,
-                currency: job.job_salary_currency || 'USD',
-            } : undefined,
-            source: 'indeed' as const,
-            isMock: false,
-        }));
-    } catch (error) {
-        console.error('Error searching jobs:', error);
-        return [];
-    }
+    return fetchServerJobs(params);
 };
 
-// LinkedIn Jobs API Integration - Using JSearch (supports all job boards)
 export const searchLinkedInJobs = async (params: JobSearchParams): Promise<JobPosting[]> => {
-    try {
-        const rapidApiKey = import.meta.env.VITE_RAPIDAPI_KEY;
-        
-        if (!rapidApiKey) {
-            console.warn('RapidAPI key not configured for JSearch');
-            return [];
-        }
-
-        // JSearch covers LinkedIn jobs as well
-        const query = params.location 
-            ? `${params.jobTitle} jobs in ${params.location}`
-            : `${params.jobTitle} jobs`;
-
-        const response = await fetch(
-            `https://jsearch.p.rapidapi.com/search?query=${encodeURIComponent(query)}&page=1&num_pages=1&country=us&date_posted=all`,
-            {
-                method: 'GET',
-                headers: {
-                    'x-rapidapi-key': rapidApiKey,
-                    'x-rapidapi-host': 'jsearch.p.rapidapi.com',
-                    'Content-Type': 'application/json',
-                }
-            }
-        );
-
-        if (!response.ok) {
-            console.error('JSearch API error:', response.statusText);
-            return [];
-        }
-
-        const data = await response.json();
-        
-        return (data.data || []).map((job: any, index: number) => ({
-            id: job.job_id || `jsearch-linkedin-${index}`,
-            title: job.job_title || '',
-            company: job.employer_name || 'Unknown',
-            location: job.job_city && job.job_state ? `${job.job_city}, ${job.job_state}` : job.job_country || 'Not specified',
-            description: job.job_description || job.job_highlight || '',
-            jobUrl: job.job_apply_link || job.job_google_link || '',
-            postedDate: job.job_posted_at_datetime_utc,
-            type: job.job_employment_type || 'Full-time',
-            salary: job.job_salary_currency ? {
-                min: job.job_salary_min || 0,
-                max: job.job_salary_max || 0,
-                currency: job.job_salary_currency,
-            } : undefined,
-            source: 'linkedin' as const,
-        }));
-    } catch (error) {
-        console.error('Error searching JSearch jobs:', error);
-        return [];
-    }
+    return searchIndeedJobs(params);
 };
 
-// Glassdoor API Integration - Using JSearch (supports all job boards)
 export const searchGlassdoorJobs = async (params: JobSearchParams): Promise<JobPosting[]> => {
-    try {
-        const rapidApiKey = import.meta.env.VITE_RAPIDAPI_KEY;
-        
-        if (!rapidApiKey) {
-            console.warn('RapidAPI key not configured for JSearch');
-            return [];
-        }
-
-        // JSearch covers Glassdoor jobs as well
-        const query = params.location 
-            ? `${params.jobTitle} jobs in ${params.location}`
-            : `${params.jobTitle} jobs`;
-
-        const response = await fetch(
-            `https://jsearch.p.rapidapi.com/search?query=${encodeURIComponent(query)}&page=1&num_pages=1&country=us&date_posted=all`,
-            {
-                method: 'GET',
-                headers: {
-                    'x-rapidapi-key': rapidApiKey,
-                    'x-rapidapi-host': 'jsearch.p.rapidapi.com',
-                    'Content-Type': 'application/json',
-                }
-            }
-        );
-
-        if (!response.ok) {
-            console.error('JSearch API error:', response.statusText);
-            return [];
-        }
-
-        const data = await response.json();
-        
-        return (data.data || []).map((job: any, index: number) => ({
-            id: job.job_id || `jsearch-glassdoor-${index}`,
-            title: job.job_title || '',
-            company: job.employer_name || 'Unknown',
-            location: job.job_city && job.job_state ? `${job.job_city}, ${job.job_state}` : job.job_country || 'Not specified',
-            salary: job.job_salary_currency ? {
-                min: job.job_salary_min || 0,
-                max: job.job_salary_max || 0,
-                currency: job.job_salary_currency,
-            } : undefined,
-            description: job.job_description || job.job_highlight || '',
-            jobUrl: job.job_apply_link || job.job_google_link || '',
-            postedDate: job.job_posted_at_datetime_utc,
-            source: 'glassdoor' as const,
-        }));
-    } catch (error) {
-        console.error('Error searching JSearch jobs:', error);
-        return [];
-    }
+    return searchIndeedJobs(params);
 };
 
-// Combined search across multiple job boards
 export const searchJobs = async (
     params: JobSearchParams,
     sources: ('indeed' | 'linkedin' | 'glassdoor')[] = ['indeed']
 ): Promise<JobPosting[]> => {
-    try {
-        // Ensure we're searching for tech/developer jobs
-        const techKeywords = ['developer', 'engineer', 'programmer', 'software', 'web', 'frontend', 'backend', 'fullstack', 'devops', 'data', 'mobile', 'react', 'node', 'python', 'java'];
-        const jobTitleLower = params.jobTitle.toLowerCase();
-        
-        // If the job title doesn't look like a tech job, add "developer" to make it tech-focused
-        let searchQuery = params.jobTitle;
-        if (!techKeywords.some(kw => jobTitleLower.includes(kw))) {
-            searchQuery = `${params.jobTitle} developer`;
-        }
-        
-        // Use searchIndeedJobs which uses JSearch API (covers all major job boards)
-        const results = await searchIndeedJobs({ ...params, jobTitle: searchQuery });
-        
-        // Filter to only include tech/developer related jobs
-        const techJobKeywords = [
-            'developer', 'engineer', 'programmer', 'software', 'web', 'frontend', 'backend',
-            'fullstack', 'full stack', 'devops', 'data', 'mobile', 'react', 'node', 'python',
-            'java', 'javascript', 'typescript', 'angular', 'vue', 'cloud', 'aws', 'azure',
-            'ml', 'ai', 'machine learning', 'analyst', 'architect', 'tech', 'it ', 'qa',
-            'automation', 'test', 'scrum', 'agile', 'product', 'ux', 'ui', 'design'
-        ];
-        
-        const filteredResults = results.filter(job => {
-            const titleLower = job.title.toLowerCase();
-            const descLower = (job.description || '').toLowerCase().substring(0, 500);
-            const combined = `${titleLower} ${descLower}`;
-            return techJobKeywords.some(keyword => combined.includes(keyword));
-        });
-        
-        // If we got real results, return them
-        if (filteredResults.length > 0) {
-            console.log(`Found ${filteredResults.length} tech jobs from JSearch API`);
-            
-            // Deduplicate by title and company
-            const uniqueJobs = Array.from(
-                new Map(filteredResults.map(job => [`${job.title}-${job.company}`, job])).values()
-            );
+    const safeSources = sources && sources.length ? sources : ['indeed'];
 
-            // Sort by relevance
-            return uniqueJobs.sort((a, b) => {
-                const aMatch = a.title.toLowerCase().includes(params.jobTitle.toLowerCase()) ? 1 : 0;
-                const bMatch = b.title.toLowerCase().includes(params.jobTitle.toLowerCase()) ? 1 : 0;
-                return bMatch - aMatch;
-            }).slice(0, params.limit || 10);
-        }
+    const results = await fetchServerJobs(params);
+    const techKeywords = ['developer', 'engineer', 'programmer', 'software', 'web', 'frontend', 'backend', 'fullstack', 'devops', 'data', 'mobile', 'react', 'node', 'python', 'java'];
+    const jobTitleLower = params.jobTitle.toLowerCase();
 
-        // If no results from APIs, use curated job listings as fallback
-        const { getMockJobs } = await import('./mockJobs');
-        const mockJobs = getMockJobs(params.jobTitle, params.location);
-        return mockJobs;
-    } catch (error) {
-        // Return curated jobs as fallback
-        const { getMockJobs } = await import('./mockJobs');
-        return getMockJobs(params.jobTitle, params.location);
-    }
-};
+    const searchQuery = techKeywords.some(keyword => jobTitleLower.includes(keyword))
+        ? params.jobTitle
+        : `${params.jobTitle} developer`;
 
-// Normalized, evidence-based skill matching
-const normalizeSkill = (skill: string): string => {
-    const s = skill.trim().toLowerCase();
-    if (s === 'react.js' || s === 'reactjs') return 'react';
-    if (s === 'node.js' || s === 'nodejs') return 'node';
-    if (s === 'vue.js' || s === 'vuejs') return 'vue';
-    if (s === 'next.js' || s === 'nextjs') return 'next';
-    return s;
-};
-
-function escapeRegExp(string: string) {
-    return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-export const calculateMatchPercentage = (
-    resumeSkills: string[],
-    jobDescription: string,
-    jobTitle: string
-): number => {
-    if (!resumeSkills || resumeSkills.length === 0) return 0;
-
-    const jobText = `${jobTitle} ${jobDescription}`;
-    let matchedSkills = 0;
-
-    for (const rawSkill of resumeSkills) {
-        const skill = normalizeSkill(rawSkill);
-        // Avoid matching "Java" inside "JavaScript" using word boundaries
-        const regex = new RegExp(`\\b${escapeRegExp(skill)}\\b`, 'i');
-        if (regex.test(jobText)) {
-            matchedSkills++;
-        }
-    }
-
-    const percentage = Math.round((matchedSkills / resumeSkills.length) * 100);
-    return Math.max(0, Math.min(100, percentage));
-};
-
-export interface SkillMatchEvidence {
-    skill: string;
-    status: 'matched' | 'missing';
-    evidence?: string;
-    sourceSection?: string;
-    confidence?: number;
-}
-
-export const extractEvidenceBasedSkills = (
-    resumeSkills: string[],
-    resumeText: string,
-    jobDescription: string
-): SkillMatchEvidence[] => {
-    return resumeSkills.map((rawSkill) => {
-        const skill = normalizeSkill(rawSkill);
-        const regex = new RegExp(`([^.?!]*\\b${escapeRegExp(skill)}\\b[^.?!]*)`, 'i');
-        const match = resumeText.match(regex);
-
-        if (match && match[1]) {
-            return {
-                skill: rawSkill,
-                status: 'matched',
-                evidence: match[1].trim(),
-                sourceSection: 'experience',
-                confidence: 0.95
-            };
-        }
-
-        return {
-            skill: rawSkill,
-            status: 'missing',
-            confidence: 0.90
-        };
+    const filteredResults = results.filter((job) => {
+        const titleLower = (job.title || '').toLowerCase();
+        const descLower = (job.description || '').toLowerCase().substring(0, 500);
+        const combined = `${titleLower} ${descLower}`;
+        return safeSources.some(() => combined.includes(searchQuery.toLowerCase()) || techKeywords.some(keyword => combined.includes(keyword)));
     });
+
+    const uniqueJobs = Array.from(new Map(filteredResults.map(job => [`${job.title}-${job.company}`, job])).values());
+
+    return uniqueJobs
+        .sort((a, b) => {
+            const aMatch = a.title.toLowerCase().includes(params.jobTitle.toLowerCase()) ? 1 : 0;
+            const bMatch = b.title.toLowerCase().includes(params.jobTitle.toLowerCase()) ? 1 : 0;
+            return bMatch - aMatch;
+        })
+        .slice(0, params.limit || 10);
+};
+
+export const calculateMatchPercentage = (resumeSkills: string[], jobDescription: string, jobTitle: string): number => {
+    const skills = resumeSkills.map(skill => skill.toLowerCase());
+    const text = `${jobTitle} ${jobDescription}`.toLowerCase();
+    const matched = skills.filter(skill => text.includes(skill));
+    if (skills.length === 0) {
+        return 0;
+    }
+    return Math.min(100, Math.round((matched.length / skills.length) * 100));
 };
 

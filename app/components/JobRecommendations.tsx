@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { searchJobs, calculateMatchPercentage, type JobPosting } from '~/lib/jobApi';
-import { getMockJobs } from '~/lib/mockJobs';
 
 interface JobRecommendationsProps {
     jobTitle: string;
@@ -25,7 +24,12 @@ const JobRecommendations = ({ jobTitle, location, resumeSkills = [] }: JobRecomm
                     limit: 5,
                 });
 
-                // Calculate match percentage for each job
+                if (!results || results.length === 0) {
+                    setJobs([]);
+                    setError('No jobs could be loaded right now.');
+                    return;
+                }
+
                 const jobsWithMatch = results.map(job => ({
                     ...job,
                     matchPercentage: calculateMatchPercentage(resumeSkills, job.description, job.title),
@@ -34,7 +38,7 @@ const JobRecommendations = ({ jobTitle, location, resumeSkills = [] }: JobRecomm
                 setJobs(jobsWithMatch);
             } catch (err) {
                 console.error('Error loading job recommendations:', err);
-                setError('Failed to load job recommendations');
+                setError('No jobs could be loaded right now.');
             } finally {
                 setIsLoading(false);
             }
@@ -63,9 +67,6 @@ const JobRecommendations = ({ jobTitle, location, resumeSkills = [] }: JobRecomm
             <div className="bg-red-50 border border-red-200 rounded-2xl shadow-md w-full p-6">
                 <h2 className="text-2xl font-bold mb-4 text-gray-900">Similar Job Opportunities</h2>
                 <p className="text-red-600">{error}</p>
-                <p className="text-sm text-red-500 mt-2">
-                    To enable job search, configure your API keys in the .env file: VITE_RAPIDAPI_KEY
-                </p>
             </div>
         );
     }

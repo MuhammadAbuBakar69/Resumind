@@ -35,7 +35,8 @@ export default function Home() {
       setLoadingResumes(true);
 
       try {
-        const resumesList = (await kv.list('resume:*', true)) as KVItem[];
+        const userPrefix = auth.user?.username || 'anonymous';
+        const resumesList = (await kv.list(`resume:${userPrefix}:*`, true)) as KVItem[];
 
         if (!resumesList || resumesList.length === 0) {
           setResumes([]);
@@ -298,7 +299,8 @@ export default function Home() {
                         
                         // Force reload from KV to ensure consistency
                         try {
-                          const resumesList = (await kv.list('resume:*', true)) as KVItem[];
+                          const userPrefix = auth.user?.username || 'anonymous';
+                          const resumesList = (await kv.list(`resume:${userPrefix}:*`, true)) as KVItem[];
                           const parsedResumes = resumesList
                             ?.map((r) => {
                               try {

@@ -67,24 +67,20 @@ Be honest and constructive in your feedback.`;
         ? response.message.content
         : response.message.content[0].text;
 
-      // Extract JSON from response (handle potential markdown formatting)
-      let jsonText = responseText;
-      const jsonMatch = jsonText.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        jsonText = jsonMatch[0];
+      const parsed = JSON.parse(responseText);
+      if (!parsed || typeof parsed.score !== 'number' || typeof parsed.feedback !== 'string') {
+        throw new Error('AI returned invalid resume update data.');
       }
 
-      const result = JSON.parse(jsonText);
-
       setUpdateResult({
-        newScore: result.score,
-        feedback: result.feedback,
+        newScore: parsed.score,
+        feedback: parsed.feedback,
       });
 
       // Update the estimated score in the edited resume
       setEditedResume({
         ...editedResume,
-        estimatedScore: result.score,
+        estimatedScore: parsed.score,
       });
 
     } catch (error: any) {
@@ -135,7 +131,9 @@ Be honest and constructive in your feedback.`;
         // Fallback: Use browser's print dialog
         const printWindow = window.open('', '_blank');
         if (!printWindow) {
-          throw new Error('Could not open print window. Please allow popups for this site.');
+          throw new Error('Could not open print window. Please allow popups for this site.', {
+            cause: html2pdfError,
+          });
         }
         
         printWindow.document.write(`

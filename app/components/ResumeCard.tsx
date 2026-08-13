@@ -5,7 +5,7 @@ import {usePuterStore} from "~/lib/puter";
 import type {Resume} from "~/types";
 
 const ResumeCard = ({ resume: { id, companyName, jobTitle, feedback, imagePath, resumePath }, onDelete }: { resume: Resume; onDelete?: (id: string) => void }) => {
-    const { fs, kv, puterReady } = usePuterStore();
+    const { fs, kv, puterReady, auth } = usePuterStore();
     const [resumeUrl, setResumeUrl] = useState('');
     const [isDeleting, setIsDeleting] = useState(false);
     const [imageError, setImageError] = useState(false);
@@ -27,8 +27,8 @@ const ResumeCard = ({ resume: { id, companyName, jobTitle, feedback, imagePath, 
                     setImageError(true);
                     return;
                 }
-                let url = URL.createObjectURL(blob);
-                setResumeUrl(url);
+                const objectUrl = URL.createObjectURL(blob);
+                setResumeUrl(objectUrl);
                 setImageError(false);
             } catch (error: any) {
                 // Only set error state if not cancelled (component still mounted)
@@ -97,10 +97,10 @@ const ResumeCard = ({ resume: { id, companyName, jobTitle, feedback, imagePath, 
             }
 
             // Delete from key-value store (these are critical)
-            const kvDeleted = await kv.delete(`resume:${id}`);
+            const kvDeleted = await kv.delete(`resume:${auth.user?.username || 'anonymous'}:${id}`);
             console.log('✓ Deleted resume from KV:', kvDeleted);
 
-            const kvHrDeleted = await kv.delete(`resume-hr:${id}`);
+            const kvHrDeleted = await kv.delete(`resume-hr:${auth.user?.username || 'anonymous'}:${id}`);
             console.log('✓ Deleted resume-hr from KV:', kvHrDeleted);
 
             // Call parent component's onDelete callback

@@ -6,6 +6,7 @@ import ATS from "~/components/ATS";
 import Details from "~/components/Details";
 import JobRecommendations from "~/components/JobRecommendations";
 import type {Feedback, ResumeData} from "~/types";
+import { getUserResourceKey, safeJsonParse } from "~/lib/security";
 
 export const meta = () => ([
     { title: 'Resumind | Review ' },
@@ -30,7 +31,7 @@ const Resume = () => {
 
         const loadResume = async () => {
             try {
-                const resume = await kv.get(`resume:${id}`);
+                const resume = await kv.get(getUserResourceKey(auth.user?.username, 'resume', id || ''));
 
                 if (isCancelled) return;
 
@@ -41,7 +42,12 @@ const Resume = () => {
                 }
 
                 console.log('Raw resume data from KV:', resume);
-                const data = JSON.parse(resume);
+                const parsedResume = safeJsonParse<ResumeData>(resume);
+                if (!parsedResume.success) {
+                    navigate('/', { replace: true });
+                    return;
+                }
+                const data = parsedResume.value;
                 console.log('Parsed resume data:', data);
                 
                 // Handle feedback that might be stored as a string
@@ -93,7 +99,8 @@ const Resume = () => {
                 }
 
                 if (!isCancelled) {
-                    setFeedback(data.feedback);
+                    const safeFeedback = data.feedback ?? null;
+                    setFeedback(safeFeedback);
                     setResumeData(data);
                     console.log('Resume loaded successfully');
                     console.log('Job title:', data.jobTitle);
@@ -117,7 +124,7 @@ const Resume = () => {
             if (resumeUrl) URL.revokeObjectURL(resumeUrl);
             if (imageUrl) URL.revokeObjectURL(imageUrl);
         };
-    }, [id, fs, kv, navigate]);
+    }, [id, fs, kv, navigate, auth.user?.username]);
 
     return (
         <main className="!pt-0">
