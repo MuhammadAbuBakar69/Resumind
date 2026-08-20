@@ -5,6 +5,7 @@ import {usePuterStore} from "~/lib/puter";
 import {Link, useNavigate} from "react-router";
 import {useEffect, useState} from "react";
 import type {Resume, KVItem} from "~/types";
+import { listUserResourceKeys } from "~/lib/security";
 
 export function meta({}: Route.MetaArgs) {
   return [
@@ -36,7 +37,7 @@ export default function Home() {
 
       try {
         const userPrefix = auth.user?.username || 'anonymous';
-        const resumesList = (await kv.list(`resume:${userPrefix}:*`, true)) as KVItem[];
+        const resumesList = (await listUserResourceKeys(kv, userPrefix, 'resume')) as KVItem[];
 
         if (!resumesList || resumesList.length === 0) {
           setResumes([]);
@@ -54,6 +55,9 @@ export default function Home() {
               if (!parsed || typeof parsed !== 'object') {
                 return null;
               }
+              if (!parsed.id || typeof parsed.id !== 'string' || parsed.id === 'undefined') {
+                return null;
+              }
               // Ensure feedback is an object, not a string
               if (parsed.feedback && typeof parsed.feedback === 'string') {
                 try {
@@ -62,6 +66,9 @@ export default function Home() {
                   // If feedback string can't be parsed, set to null
                   parsed.feedback = null;
                 }
+              }
+              if (!parsed.feedback || typeof parsed.feedback !== 'object') {
+                return null;
               }
               return parsed as Resume;
             } catch {

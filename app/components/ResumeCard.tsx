@@ -3,6 +3,8 @@ import ScoreCircle from "~/components/ScoreCircle";
 import {useEffect, useState} from "react";
 import {usePuterStore} from "~/lib/puter";
 import type {Resume} from "~/types";
+import { getResourceLookupKeys } from "~/lib/security";
+import { isExpectedPuterReadError, readWithRetry } from "~/lib/puterReadQueue";
 
 const ResumeCard = ({ resume: { id, companyName, jobTitle, feedback, imagePath, resumePath }, onDelete }: { resume: Resume; onDelete?: (id: string) => void }) => {
     const { fs, kv, puterReady, auth } = usePuterStore();
@@ -18,7 +20,12 @@ const ResumeCard = ({ resume: { id, companyName, jobTitle, feedback, imagePath, 
             if (isCancelled || isDeleting) return;
 
             try {
-                const blob = await fs.read(imagePath);
+                if (!imagePath) {
+                    setImageError(true);
+                    return;
+                }
+
+                const blob = await readWithRetry(() => fs.read(imagePath));
                 
                 // Check again after async operation
                 if (isCancelled || isDeleting) return;
@@ -34,17 +41,10 @@ const ResumeCard = ({ resume: { id, companyName, jobTitle, feedback, imagePath, 
                 // Only set error state if not cancelled (component still mounted)
                 if (!isCancelled && !isDeleting) {
                     // Silently handle expected errors (404, file not found, Puter errors)
-                    const isExpectedError = 
-                        error?.message?.includes('404') || 
-                        error?.message?.includes('File or directory not found') ||
-                        error?.code === 'ENOENT' || 
-                        error?.code === 'subject_does_not_exist' ||
-                        error?.status === 404;
-                    
                     setImageError(true);
                     
                     // Only log truly unexpected errors
-                    if (!isExpectedError) {
+                    if (!isExpectedPuterReadError(error)) {
                         console.warn('Unexpected error loading resume image:', error);
                     }
                 }
@@ -97,11 +97,23 @@ const ResumeCard = ({ resume: { id, companyName, jobTitle, feedback, imagePath, 
             }
 
             // Delete from key-value store (these are critical)
-            const kvDeleted = await kv.delete(`resume:${auth.user?.username || 'anonymous'}:${id}`);
-            console.log('✓ Deleted resume from KV:', kvDeleted);
+            for (const key of getResourceLookupKeys(auth.user?.username, 'resume', id)) {
+                try {
+                    const deleted = await kv.delete(key);
+                    console.log('✓ Deleted resume from KV:', deleted, key);
+                } catch (err) {
+                    console.warn('Could not delete resume key:', key, err);
+                }
+            }
 
-            const kvHrDeleted = await kv.delete(`resume-hr:${auth.user?.username || 'anonymous'}:${id}`);
-            console.log('✓ Deleted resume-hr from KV:', kvHrDeleted);
+            for (const key of getResourceLookupKeys(auth.user?.username, 'resume-hr', id)) {
+                try {
+                    const deleted = await kv.delete(key);
+                    console.log('✓ Deleted resume-hr from KV:', deleted, key);
+                } catch (err) {
+                    console.warn('Could not delete resume-hr key:', key, err);
+                }
+            }
 
             // Call parent component's onDelete callback
             if (onDelete) {

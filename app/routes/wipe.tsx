@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { usePuterStore } from "~/lib/puter";
 import type { FSItem } from "~/types";
+import { listUserResourceKeys } from "~/lib/security";
 
 const WipeApp = () => {
     const { auth, isLoading, error, clearError, fs, ai, kv } = usePuterStore();
@@ -32,12 +33,12 @@ const WipeApp = () => {
         const paths = (await fs.readDir('./')) || [];
         await Promise.all(paths.map((file) => fs.delete(file.path)));
 
-        const kvResumes = (await kv.list(`resume:${userPrefix}:*`, true)) || [];
+        const kvResumes = (await listUserResourceKeys(kv, userPrefix, 'resume')) || [];
         for (const item of kvResumes as { key?: string }[]) {
             if (item?.key) await kv.delete(item.key);
         }
 
-        const kvHrResumes = (await kv.list(`resume-hr:${userPrefix}:*`, true)) || [];
+        const kvHrResumes = (await listUserResourceKeys(kv, userPrefix, 'resume-hr')) || [];
         for (const item of kvHrResumes as { key?: string }[]) {
             if (item?.key) await kv.delete(item.key);
         }

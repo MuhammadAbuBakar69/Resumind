@@ -5,6 +5,7 @@ import {usePuterStore} from "~/lib/puter";
 import {Link, useNavigate} from "react-router";
 import {useEffect, useState, useMemo} from "react";
 import type {Resume, KVItem} from "~/types";
+import { listUserResourceKeys } from "~/lib/security";
 
 export function meta({}: Route.MetaArgs) {
   return [
@@ -148,13 +149,14 @@ export default function Dashboard() {
       try {
 
         // Load regular analyzer resumes
-        const resumesList = (await kv.list(`resume:${userPrefix}:*`, true)) as KVItem[];
+        const resumesList = (await listUserResourceKeys(kv, userPrefix, 'resume')) as KVItem[];
         const parsedResumes = resumesList
           ?.map((resume) => {
             try {
               if (!resume || !resume.value || typeof resume.value !== 'string' || !resume.value.trim()) return null;
               const parsed = JSON.parse(resume.value);
               if (!parsed || typeof parsed !== 'object') return null;
+              if (!parsed.id || typeof parsed.id !== 'string' || parsed.id === 'undefined') return null;
               if (!parsed.feedback) return null;
               if (typeof parsed.feedback === 'string') {
                 try {
@@ -172,7 +174,7 @@ export default function Dashboard() {
           .filter((resume): resume is Resume => resume !== null) || [];
 
         // Load HR review resumes - check for hrReview OR feedback
-        const hrList = (await kv.list(`resume-hr:${userPrefix}:*`, true)) as KVItem[];
+        const hrList = (await listUserResourceKeys(kv, userPrefix, 'resume-hr')) as KVItem[];
         const parsedHrResumes = hrList
           ?.map((resume) => {
             try {

@@ -5,8 +5,9 @@ import Summary from "~/components/Summary";
 import ATS from "~/components/ATS";
 import Details from "~/components/Details";
 import JobRecommendations from "~/components/JobRecommendations";
+import ResumeAIAgent from "~/components/ResumeAIAgent";
 import type {Feedback, ResumeData} from "~/types";
-import { getUserResourceKey, safeJsonParse } from "~/lib/security";
+import { getResourceLookupKeys, safeJsonParse } from "~/lib/security";
 
 export const meta = () => ([
     { title: 'Resumind | Review ' },
@@ -31,7 +32,16 @@ const Resume = () => {
 
         const loadResume = async () => {
             try {
-                const resume = await kv.get(getUserResourceKey(auth.user?.username, 'resume', id || ''));
+                const lookupKeys = getResourceLookupKeys(auth.user?.username, 'resume', id || '');
+                let resume: string | null | undefined = null;
+
+                for (const key of lookupKeys) {
+                    const value = await kv.get(key);
+                    if (value) {
+                        resume = value;
+                        break;
+                    }
+                }
 
                 if (isCancelled) return;
 
@@ -50,18 +60,14 @@ const Resume = () => {
                 const data = parsedResume.value;
                 console.log('Parsed resume data:', data);
                 
-                // Handle feedback that might be stored as a string
-                if (data.feedback && typeof data.feedback === 'string') {
+                                // Handle feedback that might be stored as a string
+                                if (data.feedback && typeof data.feedback === 'string') {
                   try {
                     data.feedback = JSON.parse(data.feedback);
                   } catch {
-                    console.warn('Could not parse feedback string, setting to null');
                     data.feedback = null;
                   }
                 }
-                
-                console.log('Feedback object:', data.feedback);
-                console.log('Feedback keys:', data.feedback ? Object.keys(data.feedback) : 'null')
 
                 // Try to load PDF
                 try {
@@ -174,23 +180,35 @@ const Resume = () => {
                                                 ? ' Your resume looks good! Still, an AI-enhanced version can help you stand out even more.'
                                                 : ' Get an AI-enhanced version of your resume with professional improvements and better formatting!'}
                                         </p>
-                                        <Link 
-                                            to={`/resume-enhance/${id}`}
-                                            className={`inline-flex items-center gap-2 px-6 py-3 ${feedback.overallScore >= 80 
-                                                ? 'bg-gradient-to-r from-green-500 to-emerald-500 hover:from-green-600 hover:to-emerald-600' 
-                                                : 'bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600'} text-white font-semibold rounded-xl transition-all duration-300 shadow-lg hover:shadow-xl transform hover:scale-105`}
-                                        >
-                                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                            </svg>
-                                            {feedback.overallScore >= 80 ? 'Enhance My Resume' : 'Get Enhanced Resume'}
-                                        </Link>
+                                        <div className="flex flex-wrap gap-3">
+                                            <Link 
+                                                to={`/resume-enhance/${id}`}
+                                                className={`inline-flex items-center gap-2 px-6 py-3 ${feedback.overallScore >= 80 
+                                                    ? 'bg-gradient-to-r from-green-500 to-emerald-500 hover:from-green-600 hover:to-emerald-600' 
+                                                    : 'bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600'} text-white font-semibold rounded-xl transition-all duration-300 shadow-lg hover:shadow-xl transform hover:scale-105`}
+                                            >
+                                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                                </svg>
+                                                {feedback.overallScore >= 80 ? 'Enhance My Resume' : 'Get Enhanced Resume'}
+                                            </Link>
+                                            <Link 
+                                                to={`/career-path/${id}`}
+                                                className="inline-flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-indigo-500 to-violet-500 hover:from-indigo-600 hover:to-violet-600 text-white font-semibold rounded-xl transition-all duration-300 shadow-lg hover:shadow-xl transform hover:scale-105"
+                                            >
+                                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 20l-5-5 1.4-1.4L9 17.2l9.6-9.6L20 9l-11 11z" />
+                                                </svg>
+                                                Career Intelligence
+                                            </Link>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
                             
                             <ATS score={feedback.ATS.score || 0} suggestions={feedback.ATS.tips || []} />
                             <Details feedback={feedback} />
+                            {resumeData && <ResumeAIAgent resume={resumeData} feedback={feedback} />}
                         </div>
                     ) : (
                         <img src="/images/resume-scan-2.gif" className="w-full" />

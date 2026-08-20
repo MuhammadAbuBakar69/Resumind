@@ -102,9 +102,34 @@ export const ImprovedResumeSchema = z.object({
   isMock: z.boolean().optional()
 });
 
+export const CareerPathRoadmapItemSchema = z.object({
+  phase: z.string(),
+  actions: z.array(z.string()),
+  outcome: z.string(),
+});
+
+export const CareerPathWeeklyPlanItemSchema = z.object({
+  focus: z.string(),
+  tasks: z.array(z.string()),
+  hours: z.number().min(1).max(40),
+});
+
+export const CareerPathPlanSchema = z.object({
+  targetRole: z.string().min(1).max(120),
+  currentStage: z.string().min(1).max(60),
+  strengths: z.array(z.string().min(1)).min(1),
+  gapSummary: z.string().min(1),
+  roadmap: z.array(CareerPathRoadmapItemSchema).min(1),
+  weeklyPlan: z.array(CareerPathWeeklyPlanItemSchema).min(1),
+  learningPriorities: z.array(z.string().min(1)).min(1),
+  projectIdeas: z.array(z.string().min(1)).min(1),
+  nextMilestone: z.string().min(1),
+});
+
 export type Feedback = z.infer<typeof FeedbackSchema>;
 export type HRReview = z.infer<typeof HRReviewSchema>;
 export type ImprovedResume = z.infer<typeof ImprovedResumeSchema>;
+export type CareerPathPlan = z.infer<typeof CareerPathPlanSchema>;
 export type Tip = z.infer<typeof TipSchema>;
 export type MatchedSkill = z.infer<typeof MatchedSkillSchema>;
 
