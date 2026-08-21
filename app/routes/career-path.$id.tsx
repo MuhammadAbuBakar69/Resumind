@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { usePuterStore } from "~/lib/puter";
 import { findResourceEntryById, getUserResourceKey, safeJsonParse } from "~/lib/security";
-import type { CareerPathPlan, ResumeData } from "~/types";
+import { CareerPathPlanSchema, type CareerPathPlan, type ResumeData } from "~/types";
 
 export const meta = () => ([
   { title: "Resumind | Career Intelligence" },
@@ -12,7 +12,7 @@ export const meta = () => ([
 
 const CareerPathPage = () => {
   const { id } = useParams();
-  const { auth, isLoading, kv } = usePuterStore();
+  const { auth, isLoading, kv, ai } = usePuterStore();
   const navigate = useNavigate();
   const [resume, setResume] = useState<ResumeData | null>(null);
   const [plan, setPlan] = useState<CareerPathPlan | null>(null);
@@ -44,42 +44,60 @@ const CareerPathPage = () => {
           8000,
           "Career path storage timed out. Please refresh and try again.",
         );
-        const parsedPlan = safeJsonParse<CareerPathPlan>(cached);
-        if (parsedPlan.success) {
-          setPlan(parsedPlan.value);
+        const cachedPlan = safeJsonParse<CareerPathPlan>(cached);
+        if (cachedPlan.success) {
+          setPlan(cachedPlan.value);
           setStatus("ready");
           return;
         }
 
         setStatus("generating");
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 35000);
-        const response = await fetch("/api/career-path", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ resume: currentResume }),
-          signal: controller.signal,
-        });
-        clearTimeout(timeout);
-        const result = await response.json();
-        if (!response.ok || !result.plan) throw new Error(result.error || "Career plan generation failed.");
+        const prompt = `You are a senior career strategist. Build a realistic career plan only from the candidate evidence provided. Never invent employers, skills, years, certifications, or achievements. Return JSON only with this exact shape: {"targetRole":"string","currentStage":"string","strengths":["string"],"gapSummary":"string","roadmap":[{"phase":"string","actions":["string"],"outcome":"string"}],"weeklyPlan":[{"focus":"string","tasks":["string"],"hours":number}],"learningPriorities":["string"],"projectIdeas":["string"],"nextMilestone":"string"}. Use 3 roadmap phases, 4 weekly plan items, 3-5 strengths, 3-5 learning priorities, and 2-3 project ideas. Keep all claims tied to the CV and review data.
+
+CANDIDATE PROFILE:
+Target role: ${currentResume.jobTitle || "Not provided"}
+Company: ${currentResume.companyName || "Not provided"}
+Job description: ${currentResume.jobDescription || "Not provided"}
+Overall score: ${currentResume.feedback?.overallScore ?? "Not scored"}/100
+ATS score: ${currentResume.feedback?.ATS?.score ?? "Not scored"}/100
+ATS feedback: ${JSON.stringify(currentResume.feedback?.ATS?.tips || [])}
+Content feedback: ${JSON.stringify(currentResume.feedback?.content?.tips || [])}
+Skills feedback: ${JSON.stringify(currentResume.feedback?.skills?.tips || [])}
+Structure feedback: ${JSON.stringify(currentResume.feedback?.structure?.tips || [])}
+Resume evidence: uploaded resume from the user's file.
+
+Return only valid JSON.`;
+
+        const response = await ai.chat(prompt);
+        const content = typeof response?.message?.content === "string"
+          ? response.message.content
+          : Array.isArray(response?.message?.content)
+            ? response.message.content.map((part: any) => part.text || "").join(" ")
+            : "";
+
+        if (!content.trim()) {
+          throw new Error("The AI service returned no career plan.");
+        }
+
+        const jsonMatch = content.match(/\{[\s\S]*\}/);
+        const parsedContent = JSON.parse(jsonMatch ? jsonMatch[0] : content);
+        const parsedCareerPlan = CareerPathPlanSchema.safeParse(parsedContent);
+        if (!parsedCareerPlan.success) {
+          throw new Error("The AI service returned an invalid career plan.");
+        }
 
         await withTimeout(
-          kv.set(getUserResourceKey(auth.user?.username, "career-path", id), JSON.stringify(result.plan)),
+          kv.set(getUserResourceKey(auth.user?.username, "career-path", id), JSON.stringify(parsedCareerPlan.data)),
           8000,
           "Career plan was generated but could not be saved. Please try again.",
         );
         if (!cancelled) {
-          setPlan(result.plan);
+          setPlan(parsedCareerPlan.data);
           setStatus("ready");
         }
       } catch (generationError) {
         if (!cancelled) {
-          setError(generationError instanceof Error && generationError.name === "AbortError"
-            ? "Career plan generation timed out. Add a valid API key or try again shortly."
-            : generationError instanceof Error
-              ? generationError.message
-              : "Career path generation failed.");
+          setError(generationError instanceof Error ? generationError.message : "Career path generation failed.");
           setStatus("error");
         }
       }
