@@ -4,6 +4,8 @@
 # React Router
 /.react-router/
 /build/
+/.netlify/
+/.vercel/
 
 # Environment Variables (NEVER commit these!)
 .env
