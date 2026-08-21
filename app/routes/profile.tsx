@@ -3,6 +3,7 @@ import Navbar from "~/components/Navbar";
 import {usePuterStore} from "~/lib/puter";
 import {useNavigate} from "react-router";
 import {useEffect, useState, useRef} from "react";
+import {parseProfile, ProfileSchema} from "~/lib/security";
 
 export function meta({}: Route.MetaArgs) {
   return [
@@ -43,9 +44,19 @@ export default function Profile() {
         // Try to load existing profile
         const profileData = await kv.get(`profile:${auth.user?.username || 'anonymous'}`);
         if (profileData && profileData !== '') {
-          const parsed = JSON.parse(profileData);
-          setFormData(parsed);
-          setOriginalData(parsed);
+          const parsed = parseProfile(profileData);
+          if (parsed.success) {
+            setFormData(parsed.value);
+            setOriginalData(parsed.value);
+          } else {
+            console.error('Stored profile data failed validation:', parsed.error);
+            setFormData({
+              firstName: auth.user?.first_name || '',
+              lastName: auth.user?.last_name || '',
+              email: auth.user?.email || '',
+              bio: '',
+            });
+          }
         } else {
           // Initialize with user data
           setFormData({
@@ -112,9 +123,15 @@ export default function Profile() {
         email: formData.email,
         bio: formData.bio,
       };
-      
-      await kv.set(`profile:${auth.user?.username || 'anonymous'}`, JSON.stringify(textData));
-      
+
+      const validated = ProfileSchema.safeParse(textData);
+      if (!validated.success) {
+        alert('Profile data is invalid. Please check your inputs.');
+        return;
+      }
+
+      await kv.set(`profile:${auth.user?.username || 'anonymous'}`, JSON.stringify(validated.data));
+
       // Save image separately if it exists
       if (profileImage && profileImage.startsWith('data:')) {
         try {

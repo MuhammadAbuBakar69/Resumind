@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { authorizeUserResourceAccess, isSafeUpload, parseAiResponse, validatePdfFile } from "./security";
+import { authorizeUserResourceAccess, isSafeUpload, parseAiResponse, parseProfile, validatePdfFile } from "./security";
 
 const validPdf = (name = "resume.pdf", size = 2048, type = "application/pdf") =>
   new File([`%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>\nendobj\n4 0 obj\n<< /Length 44 >>\nstream\nBT /F1 12 Tf 50 50 Td (hello) Tj ET\nendstream\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF`, ""], name, { type });
@@ -94,5 +94,16 @@ describe("security guards", () => {
     expect(clientSource).not.toContain("VITE_RAPIDAPI_KEY");
     expect(clientSource).toContain("/api/jobs");
     expect(existsSync(new URL("../routes/api.jobs.tsx", import.meta.url))).toBe(true);
+  });
+
+  it("validates stored profile data before it reaches component state", () => {
+    expect(parseProfile(JSON.stringify({ firstName: "Ada", lastName: "Lovelace", email: "ada@example.com", bio: "Engineer" })))
+      .toMatchObject({ success: true, value: { firstName: "Ada", lastName: "Lovelace" } });
+
+    expect(parseProfile(null)).toMatchObject({ success: false });
+    expect(parseProfile("")).toMatchObject({ success: false });
+    expect(parseProfile("not json")).toMatchObject({ success: false });
+    expect(parseProfile(JSON.stringify({ firstName: 12345 }))).toMatchObject({ success: false });
+    expect(parseProfile(JSON.stringify({ firstName: "Ada", unexpected: "value" }))).toMatchObject({ success: false });
   });
 });

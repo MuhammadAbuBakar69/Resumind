@@ -141,6 +141,29 @@ export function parseBusinessResult<T>(raw: unknown, schema: z.ZodSchema<T>): { 
   return { success: true, value: result.data };
 }
 
+export const ProfileSchema = z.object({
+  firstName: z.string().max(100).default(""),
+  lastName: z.string().max(100).default(""),
+  email: z.string().max(320).default(""),
+  bio: z.string().max(2000).default(""),
+}).strict();
+
+export type Profile = z.infer<typeof ProfileSchema>;
+
+export function parseProfile(raw: string | null | undefined): { success: true; value: Profile } | { success: false; error: string } {
+  const parsedJson = safeJsonParse<unknown>(raw);
+  if (!parsedJson.success) {
+    return parsedJson;
+  }
+
+  const result = ProfileSchema.safeParse(parsedJson.value);
+  if (!result.success) {
+    return { success: false, error: "Stored profile data failed validation." };
+  }
+
+  return { success: true, value: result.data };
+}
+
 export function sanitizeFilename(value: string): string {
   const normalized = (value ?? "").replace(/[\\/]+/g, "-").replace(/\s+/g, "-");
   return normalized.replace(/\.+/g, ".").replace(/[^a-zA-Z0-9._-]/g, "-");
