@@ -6,6 +6,7 @@
 /build/
 /.netlify/
 /.vercel/
+*.log
 
 # Environment Variables (NEVER commit these!)
 .env
